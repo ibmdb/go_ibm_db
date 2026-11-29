@@ -3,9 +3,6 @@
 
 name: Go
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 on:
   push:
     branches: [ "master" ]
@@ -17,17 +14,17 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Set up Go
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@v7
       with:
         go-version: '1.24.5'
 
     - name: Install system dependencies and create libxml2 symlink for Ubuntu 26.04
       run: |
         sudo apt-get update
-        sudo apt-get install -y libxml2
+        sudo apt-get install -y libxml2-dev
         # Ubuntu 26.04 upgraded libxml2 from 2.9.x to 2.15.2, changing libxml2.so.2 to libxml2.so.16
         # DB2 CLI driver still expects libxml2.so.2, so create a symlink for compatibility
         sudo ln -s /lib/x86_64-linux-gnu/libxml2.so.16 /lib/x86_64-linux-gnu/libxml2.so.2 2>/dev/null || true
