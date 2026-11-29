@@ -113,6 +113,23 @@ func linux_untar(clidriver string, targetDirectory string, ibmdbDir string) erro
 		_, _ = exec.Command("ln", "-s", targetDirectory+"/clidriver/lib/libdb2.dylib", ibmdbDir+"/testdata/libdb2.dylib").Output()
 	}
 
+	// Ubuntu 26.04+ compatibility: Create symlink for libxml2.so.2 to libxml2.so.16
+	// Ubuntu 26.04 upgraded libxml2 from 2.9.x to 2.15.2, changing the shared library name
+	// DB2 CLI driver was compiled against libxml2.so.2, so we need a symlink for compatibility
+	if runtime.GOOS == "linux" {
+		libxml2_16 := "/lib/x86_64-linux-gnu/libxml2.so.16"
+		libxml2_2 := "/lib/x86_64-linux-gnu/libxml2.so.2"
+
+		// Check if libxml2.so.16 exists and libxml2.so.2 doesn't
+		if _, err := os.Stat(libxml2_16); err == nil {
+			if _, err := os.Stat(libxml2_2); os.IsNotExist(err) {
+				// Try to create the symlink (may fail without sudo, but that's ok)
+				exec.Command("ln", "-s", libxml2_16, libxml2_2).Run()
+				// Silently ignore errors as users without sudo can manually create the symlink
+			}
+		}
+	}
+
 	return nil
 }
 
