@@ -1,15 +1,50 @@
-# Unreleased
+2026-11-29, Version 0.5.5
+=========================
 
-- Added `Conn.GetInfo(infoType)`, exposing the ODBC `SQLGetInfo` API so
-  applications can query DBMS/driver information such as `SQL_DBMS_NAME`,
-  `SQL_DBMS_VER`, `SQL_DRIVER_NAME`, `SQL_DRIVER_VER`, `SQL_ODBC_VER`,
-  `SQL_SERVER_NAME`, `SQL_DATABASE_NAME` and `SQL_USER_NAME`. Reachable via
-  `database/sql`'s `Conn.Raw` since `*Conn` implements `driver.Conn`.
+ * ci: Update GitHub Actions and fix Ubuntu 26.04 libxml2 compatibility (Bimal Jha)
 
-- `Result.LastInsertId()` now accepts `int64`/`float64`/`string`/`nil` in
-  addition to `[]byte`. A `nil` value (non-identity insert) now returns
-  `(0, nil)` instead of an error — update callers that relied on an error
-  for non-identity inserts.
+ * Fix Ubuntu 26.04 libxml2.so.2 compatibility issue by creating symlink to libxml2.so.16 (Bimal Jha)
+
+ * Fix stale idle timer closing reused pool connections (#294) (hotorcelexo)
+
+ * fix: statement handle leak when the context fires after BindColumns (#293) (hotorcelexo)
+
+ * Fix premature truncation in Conn.GetInfo (#292) (hotorcelexo)
+
+ * Fix panic when binding empty array parameters (#291) (hotorcelexo)
+
+ * Reset ODBC parameter set size for scalar executions (#290) (hotorcelexo)
+
+ * Fix z/OS test suite failures and graphic/DBCLOB column handling (#289) (Binit Kumar)
+
+ * Bun integration zOS related fixes (#287) (Binit Kumar)
+
+ * feat: add automatic DB2 platform detection for test suites (#286) (Binit Kumar)
+
+ * fix: use %v for SQLWCHAR in trace logs (Bimal Jha)
+
+ * feat: add support for Conn.GetInfo() API to query DBMS/driver information (Bimal Jha)
+
+ * Add Bun ORM support for DB2 dialect (#284) (Binit Kumar)
+
+ * Add bulk fetch support with FETCHSIZE connection option and fix SQLLEN type on Windows amd64 (#281) (Bimal Jha)
+
+ * Fix issue #278: SQLExecDirect/SQLPrepare passed SQL_NTS to non-null-terminated UTF-16 buffer on z/OS (Bimal Jha)
+
+ * feat: add support for timestamp with timezone (column type 95) (#280) (Simon Sawert)
+
+ * chore: run `gofmt` on codebase (#279) (Simon Sawert)
+
+ * fix: embed *sql.DB in DBP struct instead of using a named field, promote all standard database/sql methods to DBP (Bimal Jha)
+
+ * fix: DBCLOB columns with double-byte characters were mangled due to incorrect UTF-16BE to UTF-8 conversion. Replaced removeNulls with proper dbclobToUTF8 that decodes UTF-16BE data correctly. (#274) (Bimal Jha)
+
+ * test: update test cases to fix failures (Bimal Jha)
+
+ * doc: add info about DigiCert G5 certificate requirement for SSL connection, issue #276 (Bimal Jha)
+
+ * use the environment variable GO_IBM_DB2_TRACE to set trace filepath, not flag. (#275) (suruiran)
+
 
 # 2025-10-16, Version 0.5.4
 
