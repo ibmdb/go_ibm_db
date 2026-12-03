@@ -5,6 +5,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"runtime"
 	"unicode/utf16"
@@ -69,6 +70,15 @@ type (
 //sys	SQLRowCount(statementHandle SQLHSTMT, rowCountPtr *SQLLEN) (ret SQLRETURN) = odbc32.SQLRowCount
 //sys	SQLSetEnvAttr(environmentHandle SQLHENV, attribute SQLINTEGER, valuePtr SQLPOINTER, stringLength SQLINTEGER) (ret SQLRETURN) = odbc32.SQLSetEnvAttr
 //sys	SQLSetConnectAttr(connectionHandle SQLHDBC, attribute SQLINTEGER, valuePtr SQLPOINTER, stringLength SQLINTEGER) (ret SQLRETURN) = odbc32.SQLSetConnectAttrW
+
+// LoadError reports why the Db2 CLI library could not be loaded, or nil.
+// Only runtime-loaded platforms (Linux without cgo) ever return an error.
+var LoadError = func() error { return nil }
+
+// Load makes sure the Db2 CLI library is loaded, downloading it first when
+// needed and allowed. ctx bounds the wait and the download. It is a no-op on
+// platforms where the library is linked at build time.
+var Load = func(ctx context.Context) error { return nil }
 
 // UTF16ToString returns the UTF-8 encoding of the UTF-16 sequence s,
 // with a terminating NUL removed.
