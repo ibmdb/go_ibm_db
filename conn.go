@@ -5,6 +5,7 @@
 package go_ibm_db
 
 import (
+	"context"
 	"database/sql/driver"
 	"fmt"
 	"runtime"
@@ -54,10 +55,18 @@ func parseDSN(dsn string) (string, int) {
 }
 
 func (d *Driver) Open(dsn string) (driver.Conn, error) {
+	return d.open(context.Background(), dsn)
+}
+
+func (d *Driver) open(ctx context.Context, dsn string) (driver.Conn, error) {
 	trc.Trace1("conn.go: Open() - ENTRY")
 	trc.Trace1(fmt.Sprintf("dsn = %s", dsn))
 
 	cleanDSN, fetchSize := parseDSN(dsn)
+
+	if err := d.ensureInit(ctx); err != nil {
+		return nil, err
+	}
 
 	var out api.SQLHANDLE
 	ret := api.SQLAllocHandle(api.SQL_HANDLE_DBC, api.SQLHANDLE(d.h), &out)

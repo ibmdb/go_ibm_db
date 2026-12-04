@@ -1,8 +1,9 @@
 package main
 
 import (
-	"archive/zip"
 	"bufio"
+	"context"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/ibmdb/go_ibm_db/internal/clidriver"
 )
 
 const (
@@ -55,40 +58,6 @@ func downloadFile(url string, filename string) error {
 	}
 
 	return nil
-}
-
-func Unzipping(sourcefile string, targetDirectory string) {
-	reader, err := zip.OpenReader("./../../" + sourcefile)
-	if err != nil {
-		fmt.Println(err)
-		os.Exit(1)
-	}
-	defer reader.Close()
-	for _, f := range reader.Reader.File {
-		zipped, err := f.Open()
-		if err != nil {
-			fmt.Println(err)
-			os.Exit(1)
-		}
-		defer zipped.Close()
-		path := filepath.Join(targetDirectory, f.Name)
-		if f.FileInfo().IsDir() {
-			os.MkdirAll(path, f.Mode())
-			fmt.Println("Creating directory", path)
-		} else {
-			writer, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, f.Mode())
-			if err != nil {
-				fmt.Println(err)
-				os.Exit(1)
-			}
-			defer writer.Close()
-			if _, err = io.Copy(writer, zipped); err != nil {
-				fmt.Println(err)
-				os.Exit(1)
-			}
-			fmt.Println("Unzipping : ", path)
-		}
-	}
 }
 
 func linux_untar(clidriver string, targetDirectory string, ibmdbDir string) error {
@@ -204,7 +173,117 @@ func checkIncludeDir(clidriver string) bool {
 	return false
 }
 
+// runInstall provisions the CLI driver into ~/.ibm_db/clidriver (or -dir) using
+// only the Go standard library. It returns the process exit code. It lives in
+// this file so that `go run setup.go` keeps working.
+func runInstall(args []string, out io.Writer) int {
+	fs := flag.NewFlagSet("installer", flag.ContinueOnError)
+	fs.SetOutput(out)
+	verify := fs.Bool("verify", false, "report the resolved CLI driver without downloading")
+	dir := fs.String("dir", "", "install directory (default ~/.ibm_db/clidriver)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	fmt.Fprintf(out, "os = %s, processor = %s\n", runtime.GOOS, runtime.GOARCH)
+
+	if *verify {
+		return verifyInstall(out)
+	}
+
+	r := clidriver.Resolve()
+	force := clidriver.ForceDownload()
+	if r.Lib != "" && *dir == "" && !force {
+		fmt.Fprintf(out, "Db2 CLI driver already available at %s. Skipping download.\n", r.Home)
+		printCgoHelp(out, r.Home)
+		return 0
+	}
+
+	dest := *dir
+	if dest == "" {
+		d, err := clidriver.DefaultDir()
+		if err != nil {
+			fmt.Fprintln(out, "Error:", err)
+			return 1
+		}
+		dest = d
+	}
+	dest, _ = filepath.Abs(dest)
+
+	install := clidriver.Install
+	if force {
+		install = clidriver.Reinstall
+	}
+	if err := install(context.Background(), dest); err != nil {
+		fmt.Fprintln(out, clidriver.NotFoundError(r, err))
+		return 4
+	}
+	fmt.Fprintf(out, "Installed Db2 CLI driver to %s\n", dest)
+	if dest != mustDefault() {
+		fmt.Fprintf(out, "Set IBM_DB_HOME=%s so the driver can find it.\n", dest)
+	}
+	printCgoHelp(out, dest)
+	return 0
+}
+
+// usesCgo reports whether a default build for this platform links the CLI with cgo.
+func usesCgo() bool {
+	if runtime.GOOS == "windows" {
+		return false
+	}
+	return runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64"
+}
+
+// printCgoHelp prints the environment needed by cgo builds (platforms without
+// the purego loader, and -tags db2cgo builds).
+func printCgoHelp(out io.Writer, home string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if usesCgo() {
+		fmt.Fprintln(out, "This platform builds with cgo; set the following before building:")
+	} else {
+		fmt.Fprintln(out, "Only for cgo builds (-tags db2cgo), set the following before building:")
+	}
+	libVar := "LD_LIBRARY_PATH"
+	if runtime.GOOS == "darwin" {
+		libVar = "DYLD_LIBRARY_PATH"
+	}
+	fmt.Fprintf(out, "  export IBM_DB_HOME=%s\n", home)
+	fmt.Fprintln(out, "  export CGO_CFLAGS=\"-I$IBM_DB_HOME/include\"")
+	fmt.Fprintln(out, "  export CGO_LDFLAGS=\"-L$IBM_DB_HOME/lib\"")
+	fmt.Fprintf(out, "  export %s=$IBM_DB_HOME/lib:$%s\n", libVar, libVar)
+}
+
+func mustDefault() string {
+	d, _ := clidriver.DefaultDir()
+	return d
+}
+
+func verifyInstall(out io.Writer) int {
+	r := clidriver.Resolve()
+	if r.Lib == "" {
+		fmt.Fprintln(out, clidriver.NotFoundError(r, nil))
+		return 1
+	}
+	fmt.Fprintf(out, "CLI driver home : %s\n", r.Home)
+	fmt.Fprintf(out, "Library         : %s\n", r.Lib)
+	if lic, _ := filepath.Glob(filepath.Join(r.Home, "license", "db2con*.lic")); len(lic) > 0 {
+		fmt.Fprintf(out, "Db2 Connect licence: %s\n", lic[0])
+	} else {
+		fmt.Fprintln(out, "Db2 Connect licence: not found (required only for z/OS and iSeries servers)")
+	}
+	if v, err := os.ReadFile(filepath.Join(r.Home, "properties", "version")); err == nil {
+		fmt.Fprintf(out, "Version file    : %s", v)
+	}
+	return 0
+}
+
 func main() {
+	if runtime.GOOS == "linux" || runtime.GOOS == "windows" || (runtime.GOOS == "darwin" && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64")) {
+		os.Exit(runInstall(os.Args[1:], os.Stdout))
+	}
+
 	var target, ibmdbDir, cliFileName, existingDriver string
 	var unpackageType int
 	var err11 error
@@ -223,12 +302,10 @@ func main() {
 		ibmDBHome, found := os.LookupEnv("IBM_DB_HOME")
 		if !found || ibmDBHome == "" || !dirExists(ibmDBHome) {
 			// IBM_DB_HOME is not set
-			if runtime.GOOS == "windows" {
-				fmt.Println("Please set IBM_DB_HOME and add %IBM_DB_HOME%/bin to PATH and %IBM_DB_HOME%/lib to LIB environment variables after clidriver installation")
-			} else if runtime.GOOS == "aix" {
+			if runtime.GOOS == "aix" {
 				fmt.Println("Please set IBM_DB_HOME, CGO_CFLAGS, CGO_LDFLAGS and LIBPATH environment variables after clidriver installation")
 			} else if runtime.GOOS == "darwin" {
-				fmt.Println("Please set IBM_DB_HOME, CGO_CFLAGS, CGO_LDFLAGS and DYLD_LIBRARY_PATH environment variables after clidriver installation")
+				fmt.Println("Please set IBM_DB_HOME environment variable after clidriver installation")
 			} else {
 				fmt.Println("Please set IBM_DB_HOME, CGO_CFLAGS, CGO_LDFLAGS and LD_LIBRARY_PATH environment variables after clidriver installation")
 			}
@@ -285,15 +362,7 @@ func main() {
 		}
 	}
 
-	if runtime.GOOS == "windows" {
-		unpackageType = 1
-		const wordsize = 32 << (^uint(0) >> 32 & 1)
-		if wordsize == 64 {
-			cliFileName = "ntx64_odbc_cli.zip"
-		} else {
-			cliFileName = "nt32_odbc_cli.zip"
-		}
-	} else if runtime.GOOS == "linux" {
+	if runtime.GOOS == "linux" {
 		unpackageType = 2
 		if runtime.GOARCH == "ppc64le" {
 			const wordsize = 32 << (^uint(0) >> 32 & 1)
@@ -385,9 +454,7 @@ func main() {
 	}
 	fmt.Println("Download completed.")
 
-	if unpackageType == 1 {
-		Unzipping(cliFileName, target)
-	} else if unpackageType == 3 {
+	if unpackageType == 3 {
 		aix_untar(cliFileName, target)
 	} else {
 		linux_untar(cliFileName, target, ibmdbDir)

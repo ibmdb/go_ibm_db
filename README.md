@@ -8,11 +8,11 @@ Interface for GoLang to `DB2 for z/OS`, `DB2 for LUW` and `DB2 for i` database s
 
 ## Prerequisite
 
-- Golang should be installed (Go 1.22.1 or newer is recommended for the core driver; the optional Bun ORM integration requires Go 1.24 or newer)
+- **Go**: Go 1.22.1 or newer is recommended for the core driver; the optional Bun ORM integration requires Go 1.24 or newer. Latest version tested: **1.27.1**.
 
 - Git should be installed in your system.
 
-- For non-windows users, GCC and tar should be present in your system.
+- AIX and cgo builds require a C compiler and the Db2 CLI headers. Linux amd64/arm64 and macOS arm64 do not. The published macOS Intel CLI additionally requires GCC runtime libraries.
 
 - For Docker Linux Container(Ex: Amazon Linux2), use below commands:
 
@@ -32,62 +32,82 @@ yum install go git tar libpam
 
 ## How to Install in Windows
 
-- You may install go_ibm_db using either of below commands
+On Windows (amd64 and 386) no C compiler or `PATH` / `LIB` / `CGO_*` settings are needed. The driver loads the Db2 CLI DLL (`db2cli64.dll`, or `db2cli.dll` on 32-bit) by absolute path at run time and builds with `CGO_ENABLED=0`. Windows on ARM64 has no published CLI driver; set `IBM_DB_HOME` to an existing one.
 
 ```
-go install github.com/ibmdb/go_ibm_db/installer@latest
-go install github.com/ibmdb/go_ibm_db/installer@v0.5.5
+go get github.com/ibmdb/go_ibm_db
+go run .
 ```
 
-- You can optionally specify a specific cli driver by setting the IBM_DB_DOWNLOAD_URL environment variable
-  to the full path of your desired cli driver. For example, if you want to install the 64-bit macos v11.5.4
-  cli driver instead of the latest one, set the variable as below:
+Here `go run .` runs your own application (a `main` package that imports `_ "github.com/ibmdb/go_ibm_db"` and calls `sql.Open("go_ibm_db", dsn)`), for example the code in "How to run sample program" below.
+
+- On the first connection the driver downloads the matching CLI driver (HTTPS only; default archive pinned by version and SHA-256) into `%USERPROFILE%\.ibm_db\clidriver`, and prints a warning to stderr. Use `IBM_DB_AUTO_DOWNLOAD=0` to forbid this in production and provision with the installer instead.
+- If `IBM_DB_HOME` is set it must point to a valid CLI driver (a directory containing `bin\db2cli64.dll`); it is used and nothing is downloaded. An invalid value is an error and never falls back to another driver. When `IBM_DB_HOME` is unset, a CLI driver found on `PATH` is also used, but it is still loaded by absolute path.
+- To provision ahead of time (CI, air-gapped build stages): `go run github.com/ibmdb/go_ibm_db/installer@latest`. It works from any directory and never writes to the Go module cache.
+- To install the standalone installer binary instead, use `go install github.com/ibmdb/go_ibm_db/installer@latest` (or pin it with `@v0.5.5`).
+- To check what the driver will use: `go run github.com/ibmdb/go_ibm_db/installer@latest -verify`.
+- Example of using an existing CLI driver: `set IBM_DB_HOME=C:\clidriver`.
+
+The environment variables are the same as on Linux:
+
+| Variable | Purpose |
+|---|---|
+| `IBM_DB_HOME` | Use an existing CLI driver; disables downloading |
+| `IBM_DB_AUTO_DOWNLOAD=0` | Never download automatically |
+| `IBM_DB_DOWNLOAD_URL` | HTTPS URL of a CLI driver `.zip` archive; HTTPS only |
+| `IBM_DB_DOWNLOAD_SHA256` | Required with a custom URL or a non-default version: the archive's SHA-256 |
+| `CLIDRIVER_DOWNLOAD_VERSION` | Pin a CLI driver version, e.g. `set CLIDRIVER_DOWNLOAD_VERSION=v12.1.2` |
+| `DOWNLOAD_CLIDRIVER=true` | Installer only: download again into `%USERPROFILE%\.ibm_db\clidriver` (or `-dir`), even if a CLI driver exists |
+
+If the DLL cannot be found or loaded, the error lists every searched path and the command to fix it; the next connection attempt retries. `IBM_DB_INSTALLER_URL` and `DB2HOME` are deprecated aliases of `IBM_DB_DOWNLOAD_URL` and `IBM_DB_HOME`. `installer\setenvwin.bat [path]` is an optional helper that sets `IBM_DB_HOME` and adds `bin` to `PATH` for the current prompt (for example to run `db2cli.exe`).
+
+- Note that the `clidriver` or Runtime Client (RTCL) from IBM Fix Central can be used as well; no `include` directory is needed.
+
+## How to Install in Linux
+
+On Linux (amd64 and arm64) no C compiler, `tar` or `CGO_*` / `LD_LIBRARY_PATH` settings are needed. The driver loads the Db2 CLI library at run time and builds with `CGO_ENABLED=0`. Automatic download is available for amd64; on arm64 set `IBM_DB_HOME` to an existing CLI driver.
 
 ```
-export IBM_DB_DOWNLOAD_URL=https://public.dhe.ibm.com/ibmdl/export/pub/software/data/db2/drivers/odbc_cli/v11.5.4/macos64_odbc_cli.tar.gz
+go get github.com/ibmdb/go_ibm_db
+go run .
 ```
 
-- You can instruct go_ibm_db driver to download specific version of clidriver by setting environment variable `CLIDRIVER_DOWNLOAD_VERSION=<version>` before running `setup.go` file. f.e. `export CLIDRIVER_DOWNLOAD_VERSION=v12.1.2`
+Here `go run .` runs your own application (a `main` package that imports `_ "github.com/ibmdb/go_ibm_db"` and calls `sql.Open("go_ibm_db", dsn)`), for example the code in "How to run sample program" below.
 
-- If you already have a dsdriver/db2client/db2server or clidriver with include directory available in your system, add the path of the same to your
-  PATH windows environment variable.
-  Example:
+- On the first connection the driver downloads the matching CLI driver (HTTPS only; default archive pinned by version and SHA-256) into `~/.ibm_db/clidriver`, and prints a warning to stderr. Use `IBM_DB_AUTO_DOWNLOAD=0` to forbid this in production and provision with the installer instead.
+- If `IBM_DB_HOME` is set it must point to a valid CLI driver (a directory containing `lib/libdb2.so`); it is used and nothing is downloaded. An invalid value is an error and never falls back to another driver.
+- To provision ahead of time (containers, CI, air-gapped build stages): `go run github.com/ibmdb/go_ibm_db/installer@latest`. It works from any directory and never writes to the Go module cache.
+- To check what the driver will use: `go run github.com/ibmdb/go_ibm_db/installer@latest -verify`.
 
-```
-set PATH="C:\Program Files\IBM\IBM DATA SERVER DRIVER\bin";%PATH%
-set LIB="C:\Program Files\IBM\IBM DATA SERVER DRIVER\lib";%LIB%
-```
+| Variable | Purpose |
+|---|---|
+| `IBM_DB_HOME` | Use an existing CLI driver; disables downloading |
+| `IBM_DB_AUTO_DOWNLOAD=0` | Never download automatically |
+| `IBM_DB_DOWNLOAD_URL` | HTTPS URL of a CLI driver archive; HTTPS only |
+| `IBM_DB_DOWNLOAD_SHA256` | Required with a custom URL or a non-default version: the archive's SHA-256 |
+| `CLIDRIVER_DOWNLOAD_VERSION` | Pin a CLI driver version |
+| `DOWNLOAD_CLIDRIVER=true` | Installer only: download again into `~/.ibm_db/clidriver` (or `-dir`), even if a CLI driver exists |
 
-- Note that the `clidriver` or Runtime Client (RTCL) downloaded from IBM Fix Central do not have `include` directory and do not work with `go_ibm_db` driver. Download `IBM Data Sever Driver Package` or `IBM Data Server Client` (CLNT) from fix central and install.
+If the library cannot be found or loaded, the error lists every searched path and the command to fix it; the next connection attempt retries, so you can fix the problem without restarting your program. `IBM_DB_INSTALLER_URL` and `DB2HOME` are deprecated aliases of `IBM_DB_DOWNLOAD_URL` and `IBM_DB_HOME`.
 
-- If you do not have a clidriver in your system, go to installer folder where `go_ibm_db`
-  is downloaded in your system, use below command:
-  (Example: C:\Users\uname\go\src\github.com\ibmdb\go_ibm_db\installer
-  or C:\Users\uname\go\pkg\mod\github.com\ibmdb\go_ibm_db\installer
-  where uname is the username ) and run setup.go file (`go run setup.go`).
-  setup.go file will automatically download clidriver from IBM hosted site under parent directory of go_ibm_db.
+Linux on ppc64le and s390x, and builds using `-tags db2cgo`, still use cgo and the manual steps below (GCC, `CGO_CFLAGS`, `CGO_LDFLAGS`, `LD_LIBRARY_PATH`). Their archives can still be downloaded with the installer.
 
-- If you have a clidriver in your system, use below commands
+## How to Install in macOS
 
-```
-Set IBM_DB_HOME to clidriver downloaded path and
-set this path to your PATH windows environment variable
-(Example: Path=C:\Users\uname\go\src\github.com\ibmdb\clidriver)
-set IBM_DB_HOME=C:\Users\uname\go\src\github.com\ibmdb\clidriver
-set PATH=%IBM_DB_HOME%\bin;%PATH%
-set LIB=%IBM_DB_HOME%\lib;%LIB%
-set CGO_CFLAGS=%IBM_DB_HOME%\include
-set CGO_LDFLAGS=%IBM_DB_HOME%\bin
+On Apple Silicon, no C compiler, Xcode command-line tools, `CGO_*` settings or `DYLD_LIBRARY_PATH` are required. The driver builds with `CGO_ENABLED=0` and loads the Db2 CLI library at run time.
+
+```sh
+go get github.com/ibmdb/go_ibm_db
+go run .
 ```
 
-- Script file to set environment variable
+`go run .` runs your own application that imports the driver and opens a connection. On first connection, the driver downloads the CLI driver to `~/.ibm_db/clidriver`, unless `IBM_DB_HOME` selects an existing installation. The default macOS, Linux and Windows archives are pinned and SHA-256 verified. To use a custom URL or a different version, set `IBM_DB_DOWNLOAD_SHA256` to the archive's trusted SHA-256 digest. `IBM_DB_AUTO_DOWNLOAD=0` disables downloads.
 
-```
-cd .../go_ibm_db/installer
-setenvwin.bat
-```
+To provision ahead of time, run `go run github.com/ibmdb/go_ibm_db/installer@latest`; use `-verify` to report the resolved library. See [INSTALL.md](INSTALL.md) for options.
 
-## How to Install in Linux/Mac
+**Intel macOS:** The published v11.5.9 CLI dylib depends on Intel GCC 8 runtime libraries at `/usr/local/lib/gcc/8/`. They are not bundled in the archive, so a clean-machine two-step installation is not currently guaranteed. A compatible CLI installation can be selected with `IBM_DB_HOME`. Intel runtime validation on a native Intel Mac is still required.
+
+## Linux With cgo
 
 - You may install go_ibm_db using either of below commands
 

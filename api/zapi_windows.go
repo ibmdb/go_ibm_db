@@ -5,7 +5,6 @@ package api
 
 import (
 	"fmt"
-	"os"
 	"syscall"
 	"unsafe"
 
@@ -13,8 +12,6 @@ import (
 )
 
 var (
-	mododbc32 = syscall.NewLazyDLL(GetDllName())
-
 	procSQLAllocHandle     = mododbc32.NewProc("SQLAllocHandle")
 	procSQLBindCol         = mododbc32.NewProc("SQLBindCol")
 	procSQLBindParameter   = mododbc32.NewProc("SQLBindParameter")
@@ -49,20 +46,13 @@ var (
 	procSQLDropDb          = mododbc32.NewProc("SQLDropDbW")
 )
 
-func GetDllName() string {
-	trc.Trace1("api/zapi_windows.go GetDllName()")
-	if winArch := os.Getenv("PROCESSOR_ARCHITECTURE"); winArch == "x86" {
-		trc.Trace1("winArch is x86 and db2cli.dll")
-		return "db2cli.dll"
-	} else {
-		trc.Trace1("db2cli64.dll")
-		return "db2cli64.dll"
-	}
-}
-
 func SQLAllocHandle(handleType SQLSMALLINT, inputHandle SQLHANDLE, outputHandle *SQLHANDLE) (ret SQLRETURN) {
 	trc.Trace1("api/zapi_windows.go SQLAllocHandle() - ENTRY")
 	trc.Trace1(fmt.Sprintf("handleType=%d", handleType))
+
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
 
 	r0, _, _ := syscall.Syscall(procSQLAllocHandle.Addr(), 3, uintptr(handleType), uintptr(inputHandle), uintptr(unsafe.Pointer(outputHandle)))
 	ret = SQLRETURN(r0)
@@ -76,6 +66,10 @@ func SQLBindCol(statementHandle SQLHSTMT, columnNumber SQLUSMALLINT, targetType 
 	trc.Trace1("api/zapi_windows.go SQLBindCol() - ENTRY")
 	trc.Trace1(fmt.Sprintf("columnNumber=%d, targetType=%d, bufferLength=%d", columnNumber, targetType, bufferLength))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall6(procSQLBindCol.Addr(), 6, uintptr(statementHandle), uintptr(columnNumber), uintptr(targetType), uintptr(unsafe.Pointer(&targetValuePtr[0])), uintptr(bufferLength), uintptr(unsafe.Pointer(vallen)))
 	ret = SQLRETURN(r0)
 
@@ -88,6 +82,10 @@ func SQLBindParameter(statementHandle SQLHSTMT, parameterNumber SQLUSMALLINT, in
 	trc.Trace1("api/zapi_windows.go SQLBindParameter() - ENTRY")
 	trc.Trace1(fmt.Sprintf("parameterNumber=%d, inputOutputType=%d, valueType=%d, parameterType=%d, columnSize=%d, decimalDigits=%d, parameterValue=%x, bufferLength=%d", parameterNumber, inputOutputType, valueType, parameterType, columnSize, decimalDigits, parameterValue, bufferLength))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall12(procSQLBindParameter.Addr(), 10, uintptr(statementHandle), uintptr(parameterNumber), uintptr(inputOutputType), uintptr(valueType), uintptr(parameterType), uintptr(columnSize), uintptr(decimalDigits), uintptr(parameterValue), uintptr(bufferLength), uintptr(unsafe.Pointer(ind)), 0, 0)
 	ret = SQLRETURN(r0)
 
@@ -98,6 +96,10 @@ func SQLBindParameter(statementHandle SQLHSTMT, parameterNumber SQLUSMALLINT, in
 
 func SQLCloseCursor(statementHandle SQLHSTMT) (ret SQLRETURN) {
 	trc.Trace1("api/zapi_windows.go SQLCloseCursor() - ENTRY")
+
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
 
 	r0, _, _ := syscall.Syscall(procSQLCloseCursor.Addr(), 1, uintptr(statementHandle), 0, 0)
 	ret = SQLRETURN(r0)
@@ -111,6 +113,10 @@ func SQLDescribeCol(statementHandle SQLHSTMT, columnNumber SQLUSMALLINT, columnN
 	trc.Trace1("api/zapi_windows.go SQLDescribeCol() - ENTRY")
 	trc.Trace1(fmt.Sprintf("columnNumber=%d, columnName=%v, bufferLength=%d, nameLengthPtr=0x%x, dataTypePtr=0x%x, columnSizePtr=0x%x, decimalDigitsPtr=%x, nullablePtr=0x%x", columnNumber, *columnName, bufferLength, nameLengthPtr, dataTypePtr, columnSizePtr, decimalDigitsPtr, nullablePtr))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall9(procSQLDescribeColW.Addr(), 9, uintptr(statementHandle), uintptr(columnNumber), uintptr(unsafe.Pointer(columnName)), uintptr(bufferLength), uintptr(unsafe.Pointer(nameLengthPtr)), uintptr(unsafe.Pointer(dataTypePtr)), uintptr(unsafe.Pointer(columnSizePtr)), uintptr(unsafe.Pointer(decimalDigitsPtr)), uintptr(unsafe.Pointer(nullablePtr)))
 	ret = SQLRETURN(r0)
 
@@ -123,6 +129,10 @@ func SQLDescribeParam(statementHandle SQLHSTMT, parameterNumber SQLUSMALLINT, da
 	trc.Trace1("api/zapi_windows.go SQLDescribeParam() - ENTRY")
 	trc.Trace1(fmt.Sprintf("parameterNumber=%d, dataTypePtr=%x, parameterSizePtr=%x, decimalDigitsPtr=%x, nullablePtr=%x", parameterNumber, dataTypePtr, parameterSizePtr, decimalDigitsPtr, nullablePtr))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall6(procSQLDescribeParam.Addr(), 6, uintptr(statementHandle), uintptr(parameterNumber), uintptr(unsafe.Pointer(dataTypePtr)), uintptr(unsafe.Pointer(parameterSizePtr)), uintptr(unsafe.Pointer(decimalDigitsPtr)), uintptr(unsafe.Pointer(nullablePtr)))
 	ret = SQLRETURN(r0)
 
@@ -133,6 +143,10 @@ func SQLDescribeParam(statementHandle SQLHSTMT, parameterNumber SQLUSMALLINT, da
 
 func SQLDisconnect(connectionHandle SQLHDBC) (ret SQLRETURN) {
 	trc.Trace1("api/zapi_windows.go SQLDisconnect() - ENTRY")
+
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
 
 	r0, _, _ := syscall.Syscall(procSQLDisconnect.Addr(), 1, uintptr(connectionHandle), 0, 0)
 	ret = SQLRETURN(r0)
@@ -146,6 +160,10 @@ func SQLDriverConnect(connectionHandle SQLHDBC, windowHandle SQLHWND, inConnecti
 	trc.Trace1("api/zapi_windows.go SQLDriverConnect()- ENTRY")
 	trc.Trace1(fmt.Sprintf("inConnectionString=%v, stringLength1=%d, outConnectionString=%v, bufferLength=%d, stringLength2Ptr=%x, driverCompletion=%d", inConnectionString, stringLength1, outConnectionString, bufferLength, stringLength2Ptr, driverCompletion))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall9(procSQLDriverConnectW.Addr(), 8, uintptr(connectionHandle), uintptr(windowHandle), uintptr(unsafe.Pointer(inConnectionString)), uintptr(stringLength1), uintptr(unsafe.Pointer(outConnectionString)), uintptr(bufferLength), uintptr(unsafe.Pointer(stringLength2Ptr)), uintptr(driverCompletion), 0)
 	ret = SQLRETURN(r0)
 
@@ -158,6 +176,10 @@ func SQLEndTran(handleType SQLSMALLINT, handle SQLHANDLE, completionType SQLSMAL
 	trc.Trace1("api/zapi_windows.go SQLEndTran() - ENTRY")
 	trc.Trace1(fmt.Sprintf("completionType=%d", completionType))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall(procSQLEndTran.Addr(), 3, uintptr(handleType), uintptr(handle), uintptr(completionType))
 	ret = SQLRETURN(r0)
 
@@ -169,6 +191,10 @@ func SQLEndTran(handleType SQLSMALLINT, handle SQLHANDLE, completionType SQLSMAL
 func SQLExecute(statementHandle SQLHSTMT) (ret SQLRETURN) {
 	trc.Trace1("api/zapi_windows.go SQLExecute() - ENTRY")
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall(procSQLExecute.Addr(), 1, uintptr(statementHandle), 0, 0)
 	ret = SQLRETURN(r0)
 
@@ -179,6 +205,10 @@ func SQLExecute(statementHandle SQLHSTMT) (ret SQLRETURN) {
 
 func SQLFetch(statementHandle SQLHSTMT) (ret SQLRETURN) {
 	trc.Trace1("api/zapi_windows.go SQLFetch() - ENTRY")
+
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
 
 	r0, _, _ := syscall.Syscall(procSQLFetch.Addr(), 1, uintptr(statementHandle), 0, 0)
 	ret = SQLRETURN(r0)
@@ -192,6 +222,10 @@ func SQLFetchScroll(statementHandle SQLHSTMT, fetchOrientation SQLUSMALLINT, fet
 	trc.Trace1("api/zapi_windows.go SQLFetchScroll() - ENTRY")
 	trc.Trace1(fmt.Sprintf("fetchOrientation=%d, fetchOffset=%d", fetchOrientation, fetchOffset))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall(procSQLFetch.Addr(), 3, uintptr(statementHandle), uintptr(fetchOrientation), uintptr(fetchOffset))
 	ret = SQLRETURN(r0)
 
@@ -203,6 +237,10 @@ func SQLFetchScroll(statementHandle SQLHSTMT, fetchOrientation SQLUSMALLINT, fet
 func SQLFreeHandle(handleType SQLSMALLINT, handle SQLHANDLE) (ret SQLRETURN) {
 	trc.Trace1("api/zapi_windows.go SQLFreeHandle() - ENTRY")
 	trc.Trace1(fmt.Sprintf("handleType=%d", handleType))
+
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
 
 	r0, _, _ := syscall.Syscall(procSQLFreeHandle.Addr(), 2, uintptr(handleType), uintptr(handle), 0)
 	ret = SQLRETURN(r0)
@@ -216,6 +254,10 @@ func SQLGetData(statementHandle SQLHSTMT, colOrParamNum SQLUSMALLINT, targetType
 	trc.Trace1("api/zapi_windows.go SQLGetData() - ENTRY")
 	trc.Trace1(fmt.Sprintf("colOrParamNum=%d, targetType=%d, targetValuePtr=%x, bufferLength=%d, vallen=%d", colOrParamNum, targetType, targetValuePtr, bufferLength, vallen))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall6(procSQLGetData.Addr(), 6, uintptr(statementHandle), uintptr(colOrParamNum), uintptr(targetType), uintptr(targetValuePtr), uintptr(bufferLength), uintptr(unsafe.Pointer(vallen)))
 	ret = SQLRETURN(r0)
 
@@ -227,6 +269,10 @@ func SQLGetData(statementHandle SQLHSTMT, colOrParamNum SQLUSMALLINT, targetType
 func SQLGetDiagRec(handleType SQLSMALLINT, handle SQLHANDLE, recNumber SQLSMALLINT, sqlState *SQLWCHAR, nativeErrorPtr *SQLINTEGER, messageText *SQLWCHAR, bufferLength SQLSMALLINT, textLengthPtr *SQLSMALLINT) (ret SQLRETURN) {
 	trc.Trace1("api/zapi_windows.go SQLGetDiagRec() - ENTRY")
 	trc.Trace1(fmt.Sprintf("handleType=%d, recNumber=%d, sqlState=%v, nativeErrorPtr=%x, messageText=%v, bufferLength=%d, textLengthPtr=%x", handleType, recNumber, sqlState, nativeErrorPtr, messageText, bufferLength, textLengthPtr))
+
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
 
 	r0, _, _ := syscall.Syscall9(procSQLGetDiagRecW.Addr(), 8, uintptr(handleType), uintptr(handle), uintptr(recNumber), uintptr(unsafe.Pointer(sqlState)), uintptr(unsafe.Pointer(nativeErrorPtr)), uintptr(unsafe.Pointer(messageText)), uintptr(bufferLength), uintptr(unsafe.Pointer(textLengthPtr)), 0)
 	ret = SQLRETURN(r0)
@@ -240,6 +286,10 @@ func SQLGetInfo(connectionHandle SQLHDBC, infoType SQLUSMALLINT, infoValuePtr SQ
 	trc.Trace1("api/zapi_windows.go SQLGetInfo() - ENTRY")
 	trc.Trace1(fmt.Sprintf("infoType=%d, bufferLength=%d", infoType, bufferLength))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall6(procSQLGetInfoW.Addr(), 5, uintptr(connectionHandle), uintptr(infoType), uintptr(infoValuePtr), uintptr(bufferLength), uintptr(unsafe.Pointer(stringLengthPtr)), 0)
 	ret = SQLRETURN(r0)
 
@@ -251,6 +301,10 @@ func SQLGetInfo(connectionHandle SQLHDBC, infoType SQLUSMALLINT, infoValuePtr SQ
 func SQLNumParams(statementHandle SQLHSTMT, parameterCountPtr *SQLSMALLINT) (ret SQLRETURN) {
 	trc.Trace1("api/zapi_windows.go SQLNumParams() - ENTRY")
 	trc.Trace1(fmt.Sprintf("parameterCountPtr=%x", parameterCountPtr))
+
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
 
 	r0, _, _ := syscall.Syscall(procSQLNumParams.Addr(), 2, uintptr(statementHandle), uintptr(unsafe.Pointer(parameterCountPtr)), 0)
 	ret = SQLRETURN(r0)
@@ -264,6 +318,10 @@ func SQLNumResultCols(statementHandle SQLHSTMT, columnCountPtr *SQLSMALLINT) (re
 	trc.Trace1("api/zapi_windows.go SQLNumResultCols() - ENTRY")
 	trc.Trace1(fmt.Sprintf("columnCountPtr=%x", columnCountPtr))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall(procSQLNumResultCols.Addr(), 2, uintptr(statementHandle), uintptr(unsafe.Pointer(columnCountPtr)), 0)
 	ret = SQLRETURN(r0)
 
@@ -275,6 +333,10 @@ func SQLNumResultCols(statementHandle SQLHSTMT, columnCountPtr *SQLSMALLINT) (re
 func SQLPrepare(statementHandle SQLHSTMT, statementText *SQLWCHAR, textLength SQLINTEGER) (ret SQLRETURN) {
 	trc.Trace1("api/zapi_windows.go SQLPrepare() - ENTRY")
 	trc.Trace1(fmt.Sprintf("statementText=%v, textLength=%d", statementText, textLength))
+
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
 
 	r0, _, _ := syscall.Syscall(procSQLPrepareW.Addr(), 3, uintptr(statementHandle), uintptr(unsafe.Pointer(statementText)), uintptr(textLength))
 	ret = SQLRETURN(r0)
@@ -288,6 +350,10 @@ func SQLRowCount(statementHandle SQLHSTMT, rowCountPtr *SQLLEN) (ret SQLRETURN) 
 	trc.Trace1("api/zapi_windows.go SQLRowCount() - ENTRY")
 	trc.Trace1(fmt.Sprintf("rowCountPtr=0x%x", rowCountPtr))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall(procSQLRowCount.Addr(), 2, uintptr(statementHandle), uintptr(unsafe.Pointer(rowCountPtr)), 0)
 	ret = SQLRETURN(r0)
 
@@ -299,6 +365,10 @@ func SQLRowCount(statementHandle SQLHSTMT, rowCountPtr *SQLLEN) (ret SQLRETURN) 
 func SQLSetEnvAttr(environmentHandle SQLHENV, attribute SQLINTEGER, valuePtr SQLPOINTER, stringLength SQLINTEGER) (ret SQLRETURN) {
 	trc.Trace1("api/zapi_windows.go SQLSetEnvAttr() - ENTRY")
 	trc.Trace1(fmt.Sprintf("attribute=%d, valuePtr=0x%x, stringLength=%d", attribute, valuePtr, stringLength))
+
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
 
 	r0, _, _ := syscall.Syscall6(procSQLSetEnvAttr.Addr(), 4, uintptr(environmentHandle), uintptr(attribute), uintptr(valuePtr), uintptr(stringLength), 0, 0)
 	ret = SQLRETURN(r0)
@@ -312,6 +382,10 @@ func SQLSetConnectAttr(connectionHandle SQLHDBC, attribute SQLINTEGER, valuePtr 
 	trc.Trace1("api/zapi_windows.go SQLSetConnectAttr() - ENTRY")
 	trc.Trace1(fmt.Sprintf("attribute=%d, valuePtr=0x%x, stringLength=%d", attribute, valuePtr, stringLength))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall6(procSQLSetConnectAttrW.Addr(), 4, uintptr(connectionHandle), uintptr(attribute), uintptr(valuePtr), uintptr(stringLength), 0, 0)
 	ret = SQLRETURN(r0)
 
@@ -324,6 +398,10 @@ func SQLColAttribute(statementHandle SQLHSTMT, ColumnNumber SQLUSMALLINT, FieldI
 	trc.Trace1("api/zapi_windows.go SQLColAttribute() - ENTRY")
 	trc.Trace1(fmt.Sprintf("ColumnNumber=%d, FieldIdentifier=%d, CharacterAttributePtr=0x%x, BufferLength=%d, StringLengthPtr=0x%x, NumericAttributePtr=0x%x", ColumnNumber, FieldIdentifier, CharacterAttributePtr, BufferLength, StringLengthPtr, NumericAttributePtr))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall9(procSQLColAttribute.Addr(), 7, uintptr(statementHandle), uintptr(ColumnNumber), uintptr(FieldIdentifier), uintptr(CharacterAttributePtr), uintptr(BufferLength), uintptr(unsafe.Pointer(StringLengthPtr)), uintptr(NumericAttributePtr), 0, 0)
 	ret = SQLRETURN(r0)
 
@@ -334,6 +412,10 @@ func SQLColAttribute(statementHandle SQLHSTMT, ColumnNumber SQLUSMALLINT, FieldI
 
 func SQLMoreResults(statementHandle SQLHSTMT) (ret SQLRETURN) {
 	trc.Trace1("api/zapi_windows.go SQLMoreResults() - ENTRY")
+
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
 
 	r0, _, _ := syscall.Syscall(procSQLMoreResults.Addr(), 1, uintptr(statementHandle), 0, 0)
 	ret = SQLRETURN(r0)
@@ -347,6 +429,10 @@ func SQLSetStmtAttr(statementHandle SQLHSTMT, attribute SQLINTEGER, valuePtr SQL
 	trc.Trace1("api/zapi_windows.go SQLSetStmtAttr() - ENTRY")
 	trc.Trace1(fmt.Sprintf("attribute=%d, valuePtr=0x%x, stringLength=%d", attribute, valuePtr, stringLength))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall6(procSQLSetStmtAttr.Addr(), 4, uintptr(statementHandle), uintptr(attribute), uintptr(valuePtr), uintptr(stringLength), 0, 0)
 	ret = SQLRETURN(r0)
 
@@ -358,6 +444,10 @@ func SQLSetStmtAttr(statementHandle SQLHSTMT, attribute SQLINTEGER, valuePtr SQL
 func SQLGetStmtAttr(environmentHandle SQLHSTMT, attribute SQLINTEGER, targetValuePtr []byte, stringLength SQLINTEGER) (ret SQLRETURN) {
 	trc.Trace1("api/zapi_windows.go SQLGetStmtAttr() - ENTRY")
 	trc.Trace1(fmt.Sprintf("attribute=%d, stringLength=%d", attribute, stringLength))
+
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
 
 	r0, _, _ := syscall.Syscall6(procSQLGetStmtAttr.Addr(), 4, uintptr(environmentHandle), uintptr(attribute), uintptr(unsafe.Pointer(&targetValuePtr[0])), uintptr(stringLength), 0, 0)
 	ret = SQLRETURN(r0)
@@ -371,6 +461,10 @@ func SQLSetPos(statementHandle SQLHSTMT, rowNumber SQLSETPOSIROW, operation SQLU
 	trc.Trace1("api/zapi_windows.go SQLSetPos() - ENTRY")
 	trc.Trace1(fmt.Sprintf("rowNumber=%d, operation=%d, lockType=%d", rowNumber, operation, lockType))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall6(procSQLSetPos.Addr(), 4, uintptr(statementHandle), uintptr(rowNumber), uintptr(operation), uintptr(lockType), 0, 0)
 	ret = SQLRETURN(r0)
 
@@ -382,6 +476,10 @@ func SQLSetPos(statementHandle SQLHSTMT, rowNumber SQLSETPOSIROW, operation SQLU
 func SQLBulkOperations(statementHandle SQLHSTMT, operation SQLSMALLINT) (ret SQLRETURN) {
 	trc.Trace1("api/zapi_windows.go SQLBulkOperations() - ENTRY")
 	trc.Trace1(fmt.Sprintf("operation=%d", operation))
+
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
 
 	r0, _, _ := syscall.Syscall6(procSQLBulkOperations.Addr(), 2, uintptr(statementHandle), uintptr(operation), 0, 0, 0, 0)
 	ret = SQLRETURN(r0)
@@ -395,6 +493,10 @@ func SQLCreateDb(connectionHandle SQLHDBC, dbnamePtr *SQLWCHAR, dbnameLen SQLINT
 	trc.Trace1("api/zapi_windows.go SQLCreateDb() - ENTRY")
 	trc.Trace1(fmt.Sprintf("dbnamePtr=%x,dbnameLen=%d, codeSetPtr=%x, codeSetLen=%d, modePtr=%x, modeLen=%d", dbnamePtr, dbnameLen, codeSetPtr, codeSetLen, modePtr, modeLen))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall9(procSQLCreateDb.Addr(), 7, uintptr(connectionHandle), uintptr(unsafe.Pointer(dbnamePtr)), uintptr(dbnameLen), uintptr(unsafe.Pointer(codeSetPtr)), uintptr(codeSetLen), uintptr(unsafe.Pointer(modePtr)), uintptr(modeLen), 0, 0)
 	ret = SQLRETURN(r0)
 
@@ -407,6 +509,10 @@ func SQLDropDb(connectionHandle SQLHDBC, dbnamePtr *SQLWCHAR, dbnameLen SQLINTEG
 	trc.Trace1("api/zapi_windows.go SQLDropDb() - ENTRY")
 	trc.Trace1(fmt.Sprintf("dbnamePtr=%x, dbnameLen=%d", dbnamePtr, dbnameLen))
 
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
+
 	r0, _, _ := syscall.Syscall(procSQLDropDb.Addr(), 3, uintptr(connectionHandle), uintptr(unsafe.Pointer(dbnamePtr)), uintptr(dbnameLen))
 	ret = SQLRETURN(r0)
 
@@ -418,6 +524,10 @@ func SQLDropDb(connectionHandle SQLHDBC, dbnamePtr *SQLWCHAR, dbnameLen SQLINTEG
 func SQLExecDirect(statementHandle SQLHSTMT, statementText *SQLWCHAR, textLength SQLINTEGER) (ret SQLRETURN) {
 	trc.Trace1("api/zapi_windows.go SQLExecDirect() - ENTRY")
 	trc.Trace1(fmt.Sprintf("statementText=%v, textLength=%d", statementText, textLength))
+
+	if !ensureLoaded() {
+		return SQL_INVALID_HANDLE
+	}
 
 	r0, _, _ := syscall.Syscall(procSQLExecDirectW.Addr(), 3, uintptr(statementHandle), uintptr(unsafe.Pointer(statementText)), uintptr(textLength))
 	ret = SQLRETURN(r0)

@@ -67,3 +67,44 @@ jobs:
            cd ../../testdata
            echo "============TEST CASES ======"
            go test -v
+
+  nocgo-install:
+    name: no-cgo install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-15]
+    env:
+      CGO_ENABLED: "0"
+      # arm64 Linux has no downloadable CLI driver, so only the missing-driver path runs there.
+      IBM_DB_E2E_DOWNLOAD: ${{ matrix.os != 'ubuntu-24.04-arm' && '1' || '0' }}
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: '1.24.5'
+
+    - name: Set up libxml2 compatibility for Ubuntu 26.04
+      if: matrix.os == 'ubuntu-latest'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libxml2-dev
+        libxml2_16=/lib/x86_64-linux-gnu/libxml2.so.16
+        libxml2_2=/lib/x86_64-linux-gnu/libxml2.so.2
+        if [ -e "$libxml2_16" ] && [ ! -e "$libxml2_2" ]; then
+          sudo ln -s "$libxml2_16" "$libxml2_2"
+        fi
+
+    - name: Provision CLI driver with the installer
+      if: matrix.os != 'ubuntu-24.04-arm'
+      run: go run ./installer
+
+    - name: Verify CLI driver
+      if: matrix.os != 'ubuntu-24.04-arm'
+      run: go run ./installer -verify
+
+    - name: Loader, installer and first-connection download tests
+      run: go test -count=1 -v ./api ./internal/... .
